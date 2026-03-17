@@ -1,0 +1,63 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+venv/
+env/
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+uploads/videos/*
+uploads/audio/*
+uploads/documents/*
+uploads/temp/*
+uploads/vector_stores/*
+!uploads/.gitkeep
+*.log
+aias/
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing and Type Checking
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# Python cache
+*.pyc
+.Python
+
+# Whisper model cache (large files, auto-downloaded)
+~/.cache/whisper/
+
+# Sentence transformer model cache
+~/.cache/torch/
+~/.cache/huggingface/
+
+# FAISS vector stores (auto-rebuilt)
+uploads/vector_stores/
+
+# Fix scripts (not needed in repo)
+fix_*.py
+generate_quiz.py
+
+# Test files
+test_*.py
