@@ -7,7 +7,7 @@ import os
 
 from app.core.database import connect_to_mongo, close_mongo_connection
 from app.core.config import settings
-from app.routers import auth, upload, lectures, quiz, chat, analytics, search, planner, voice
+from app.routers import auth, upload, lectures, quiz, chat, analytics, search, planner, voice, podcast
 
 logging.basicConfig(
     level=logging.INFO,
@@ -54,6 +54,7 @@ app.include_router(analytics.router, prefix="/api")
 app.include_router(search.router,    prefix="/api")
 app.include_router(planner.router,   prefix="/api")
 app.include_router(voice.router,     prefix="/api")
+app.include_router(podcast.router,   prefix="/api")
 
 
 @app.get("/")

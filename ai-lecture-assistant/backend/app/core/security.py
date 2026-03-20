@@ -2,13 +2,13 @@ from datetime import datetime, timedelta
 from typing import Optional
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.core.config import settings
 from app.core.database import get_database
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=12)
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 
 def get_password_hash(password: str) -> str:
@@ -43,11 +43,15 @@ def decode_token(token: str) -> dict:
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    token: Optional[str] = Query(None),
     db=Depends(get_database),
 ):
-    token = credentials.credentials
-    payload = decode_token(token)
+    actual_token = token or (credentials.credentials if credentials else None)
+    if not actual_token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    payload = decode_token(actual_token)
     user_id: str = payload.get("sub")
     if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid token")

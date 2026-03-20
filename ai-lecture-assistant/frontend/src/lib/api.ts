@@ -127,3 +127,14 @@ export const voiceAPI = {
     })
   },
 }
+
+// ── Podcast ───────────────────────────────────────────────────────────────────
+export const podcastAPI = {
+  get: (lectureId: string) => api.get(`/podcast/${lectureId}/`),
+  generate: (lectureId: string) => api.post(`/podcast/${lectureId}/generate/`),
+  delete: (lectureId: string) => api.delete(`/podcast/${lectureId}/`),
+  audioUrl: (lectureId: string) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') || '' : ''
+    return `${API_URL}/podcast/${lectureId}/audio/?token=${token}`
+  },
+}

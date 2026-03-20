@@ -1,18 +1,271 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import AppShell from '@/components/layout/AppShell'
 import { StatusBadge } from '@/components/ui/LectureCard'
-import { lectureAPI, quizAPI, uploadAPI } from '@/lib/api'
+import { lectureAPI, quizAPI, uploadAPI, podcastAPI } from '@/lib/api'
 import Link from 'next/link'
 import toast from 'react-hot-toast'
 import {
   FileText, Clock, Layers, ArrowLeft, RefreshCw, MessageSquare,
-  Network, BookOpen, Trash2, Loader2, Lightbulb, Tag,
+  Network, BookOpen, Trash2, Loader2, Lightbulb, Tag, Mic2,
   Timer, AlignLeft, HelpCircle, AlertTriangle, ChevronDown, ChevronUp
 } from 'lucide-react'
 
-type Tab = 'summary' | 'transcript' | 'notes' | 'topics' | 'timestamps' | 'quiz'
+type Tab = 'summary' | 'transcript' | 'notes' | 'topics' | 'timestamps' | 'quiz' | 'podcast'
+
+
+// ── Podcast Tab Component ─────────────────────────────────────────────────────
+function PodcastTab({ lectureId, language, podcast, setPodcast, generating, setGenerating, polling, setPolling }: any) {
+  const audioRef = React.useRef<HTMLAudioElement>(null)
+  const [isPlaying, setIsPlaying] = React.useState(false)
+  const [currentTime, setCurrentTime] = React.useState(0)
+  const [duration, setDuration] = React.useState(0)
+
+  React.useEffect(() => {
+    // Load podcast status on mount
+    podcastAPI.get(lectureId).then(r => {
+      setPodcast(r.data)
+      if (r.data.status === 'generating') {
+        startPolling()
+      }
+    }).catch(() => { })
+  }, [lectureId])
+
+  const startPolling = () => {
+    setPolling(true)
+    const interval = setInterval(async () => {
+      try {
+        const r = await podcastAPI.get(lectureId)
+        setPodcast(r.data)
+        if (r.data.status === 'completed' || r.data.status === 'failed') {
+          clearInterval(interval)
+          setPolling(false)
+          setGenerating(false)
+        }
+      } catch {
+        clearInterval(interval)
+        setPolling(false)
+      }
+    }, 4000)
+  }
+
+  const handleGenerate = async () => {
+    setGenerating(true)
+    try {
+      await podcastAPI.generate(lectureId)
+      setPodcast({ status: 'generating' })
+      startPolling()
+      toast.success('Podcast generation started!')
+    } catch (e: any) {
+      toast.error(e?.response?.data?.detail || 'Failed to start podcast generation')
+      setGenerating(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!confirm('Delete this podcast?')) return
+    await podcastAPI.delete(lectureId)
+    setPodcast({ status: 'not_generated' })
+    setIsPlaying(false)
+    toast.success('Podcast deleted')
+  }
+
+  const togglePlay = () => {
+    if (!audioRef.current) return
+    if (isPlaying) {
+      audioRef.current.pause()
+    } else {
+      audioRef.current.play()
+    }
+    setIsPlaying(!isPlaying)
+  }
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!audioRef.current) return
+    audioRef.current.currentTime = Number(e.target.value)
+    setCurrentTime(Number(e.target.value))
+  }
+
+  const formatTime = (s: number) => {
+    const m = Math.floor(s / 60)
+    const sec = Math.floor(s % 60)
+    return `${m}:${sec.toString().padStart(2, '0')}`
+  }
+
+  const langLabel: Record<string, string> = {
+    english: 'English', hindi: 'Hindi', kannada: 'Kannada', tamil: 'Tamil'
+  }
+
+  const status = podcast?.status || 'not_generated'
+
+  // Not generated yet
+  if (status === 'not_generated' || !podcast) {
+    return (
+      <div className="glass rounded-2xl p-12 text-center">
+        <div className="text-5xl mb-4">🎙️</div>
+        <h3 className="font-display text-lg font-700 text-white mb-2">AI Podcast</h3>
+        <p className="text-sm text-[#9395b8] mb-2 max-w-sm mx-auto">
+          Generate a 2-host AI podcast discussion of this lecture in <strong className="text-white">{langLabel[language] || language}</strong>.
+        </p>
+        <p className="text-xs text-[#6a6d99] mb-6">Takes about 1-2 minutes to generate</p>
+        <button onClick={handleGenerate} disabled={generating} className="btn-primary">
+          {generating ? <><Loader2 size={16} className="animate-spin" /> Starting…</> : '🎙️ Generate Podcast'}
+        </button>
+      </div>
+    )
+  }
+
+  // Generating / polling
+  if (status === 'generating') {
+    return (
+      <div className="glass rounded-2xl p-12 text-center">
+        <div className="text-5xl mb-4 animate-bounce">🎙️</div>
+        <h3 className="font-display text-base font-700 text-white mb-3">Generating your podcast…</h3>
+        <div className="space-y-2 text-sm text-[#9395b8] mb-4">
+          <p className="flex items-center justify-center gap-2"><Loader2 size={13} className="animate-spin text-[#9b5de5]" /> Writing podcast script with Groq AI</p>
+          <p className="flex items-center justify-center gap-2"><Loader2 size={13} className="animate-spin text-[#ffb703]" /> Converting to audio with TTS</p>
+          <p className="flex items-center justify-center gap-2"><Loader2 size={13} className="animate-spin text-[#00f5d4]" /> Mixing two-voice audio</p>
+        </div>
+        <p className="text-xs text-[#6a6d99]">This takes 1-2 minutes ☕</p>
+      </div>
+    )
+  }
+
+  // Failed
+  if (status === 'failed') {
+    return (
+      <div className="glass rounded-2xl p-12 text-center">
+        <div className="text-5xl mb-4">❌</div>
+        <h3 className="font-display text-base font-700 text-white mb-2">Generation failed</h3>
+        <p className="text-sm text-[#ff6b6b] mb-6">{podcast?.error_message || 'Unknown error'}</p>
+        <button onClick={handleGenerate} disabled={generating} className="btn-primary">
+          Try Again
+        </button>
+      </div>
+    )
+  }
+
+  // Completed — show player
+  const audioUrl = podcastAPI.audioUrl(lectureId)
+
+  return (
+    <div className="space-y-4 page-enter">
+      {/* Player card */}
+      <div className="glass rounded-2xl p-6" style={{ border: '1px solid rgba(155,93,229,0.3)' }}>
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[rgba(155,93,229,0.15)] flex items-center justify-center text-xl">
+              🎙️
+            </div>
+            <div>
+              <h3 className="font-display text-sm font-700 text-white">AI Podcast</h3>
+              <p className="text-xs text-[#9395b8]">
+                {langLabel[podcast.language] || podcast.language} · {formatTime(podcast.duration || 0)} min
+              </p>
+            </div>
+          </div>
+          <button onClick={handleDelete} className="text-xs text-[#6a6d99] hover:text-[#ff6b6b] transition-colors p-2">
+            <Trash2 size={14} />
+          </button>
+        </div>
+
+        {/* Audio element */}
+        <audio
+          ref={audioRef}
+          src={audioUrl}
+          onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime || 0)}
+          onLoadedMetadata={() => setDuration(audioRef.current?.duration || 0)}
+          onEnded={() => setIsPlaying(false)}
+          onError={() => toast.error('Failed to load audio')}
+        />
+
+        {/* Controls */}
+        <div className="flex items-center gap-4">
+          <button
+            onClick={togglePlay}
+            className="w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 transition-all"
+            style={{
+              background: 'linear-gradient(135deg, #9b5de5, #00f5d4)',
+              boxShadow: '0 4px 20px rgba(155,93,229,0.4)'
+            }}>
+            <span className="text-[#080915] text-lg">{isPlaying ? '⏸' : '▶'}</span>
+          </button>
+
+          <div className="flex-1">
+            <input
+              type="range" min={0} max={duration || 100}
+              value={currentTime} onChange={handleSeek}
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
+              style={{ accentColor: '#9b5de5' }}
+            />
+            <div className="flex justify-between text-[10px] text-[#6a6d99] mt-1">
+              <span>{formatTime(currentTime)}</span>
+              <span>{formatTime(duration)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Download */}
+        <div className="mt-4 pt-4 border-t border-[rgba(147,149,184,0.08)] flex items-center justify-between">
+          <p className="text-xs text-[#9395b8]">🎧 Best listened with headphones</p>
+          <a
+            href={audioUrl}
+            download={`podcast.mp3`}
+            className="text-xs text-[#00f5d4] hover:underline flex items-center gap-1"
+          >
+            ⬇ Download MP3
+          </a>
+        </div>
+      </div>
+
+      {/* Script */}
+      {podcast.script && (
+        <div className="glass rounded-2xl p-6">
+          <h3 className="font-display text-sm font-600 text-[#9b5de5] uppercase tracking-wider mb-4">
+            Podcast Script
+          </h3>
+          <div className="space-y-3 max-h-80 overflow-y-auto pr-2">
+            {podcast.script.split('\n').filter(Boolean).map((line: string, i: number) => {
+              const isHost1 = line.toLowerCase().startsWith('host1')
+              const isHost2 = line.toLowerCase().startsWith('host2')
+              if (!isHost1 && !isHost2) return null
+              const text = line.replace(/^Host[12]\s*:\s*/i, '')
+              return (
+                <div key={i} className={`flex gap-3 ${isHost2 ? 'justify-end' : ''}`}>
+                  {isHost1 && (
+                    <div className="w-6 h-6 rounded-full bg-[rgba(155,93,229,0.2)] flex items-center justify-center text-xs flex-shrink-0 mt-0.5">
+                      🎤
+                    </div>
+                  )}
+                  <div className={`max-w-[80%] px-3 py-2 rounded-xl text-xs leading-relaxed ${isHost1
+                      ? 'bg-[rgba(155,93,229,0.08)] text-[#c8c8e0] rounded-tl-sm'
+                      : 'bg-[rgba(0,245,212,0.08)] text-[#c8e8e4] rounded-tr-sm'
+                    }`}>
+                    {text}
+                  </div>
+                  {isHost2 && (
+                    <div className="w-6 h-6 rounded-full bg-[rgba(0,245,212,0.2)] flex items-center justify-center text-xs flex-shrink-0 mt-0.5">
+                      🎧
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Regenerate */}
+      <div className="text-center">
+        <button onClick={handleGenerate} disabled={generating}
+          className="text-xs text-[#9395b8] hover:text-[#9b5de5] transition-colors">
+          🔄 Regenerate Podcast
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export default function LecturePage() {
   const { id } = useParams<{ id: string }>()
@@ -27,6 +280,9 @@ export default function LecturePage() {
   const [regenerating, setRegenerating] = useState(false)
   const [generatingQuiz, setGeneratingQuiz] = useState(false)
   const [showDebug, setShowDebug] = useState(false)
+  const [podcast, setPodcast] = useState<any>(null)
+  const [generatingPodcast, setGeneratingPodcast] = useState(false)
+  const [podcastPolling, setPodcastPolling] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -141,12 +397,13 @@ export default function LecturePage() {
   if (!lecture) return null
 
   const tabs: { key: Tab; icon: React.ReactNode; label: string }[] = [
-    { key: 'summary',    icon: <AlignLeft size={14} />,  label: 'Summary' },
-    { key: 'transcript', icon: <FileText size={14} />,   label: 'Transcript' },
-    { key: 'notes',      icon: <BookOpen size={14} />,   label: 'Notes' },
-    { key: 'topics',     icon: <Layers size={14} />,     label: 'Topics' },
-    { key: 'timestamps', icon: <Timer size={14} />,      label: 'Timestamps' },
-    { key: 'quiz',       icon: <HelpCircle size={14} />, label: 'Quiz' },
+    { key: 'summary', icon: <AlignLeft size={14} />, label: 'Summary' },
+    { key: 'transcript', icon: <FileText size={14} />, label: 'Transcript' },
+    { key: 'notes', icon: <BookOpen size={14} />, label: 'Notes' },
+    { key: 'topics', icon: <Layers size={14} />, label: 'Topics' },
+    { key: 'timestamps', icon: <Timer size={14} />, label: 'Timestamps' },
+    { key: 'quiz', icon: <HelpCircle size={14} />, label: 'Quiz' },
+    { key: 'podcast', icon: <Mic2 size={14} />, label: '🎙️ Podcast' },
   ]
 
   return (
@@ -273,11 +530,10 @@ export default function LecturePage() {
             <div className="flex gap-1 p-1 rounded-xl bg-[#1e1f3a] mb-6 overflow-x-auto">
               {tabs.map(({ key, icon, label }) => (
                 <button key={key} onClick={() => setTab(key)}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-500 transition-all whitespace-nowrap flex-shrink-0 ${
-                    tab === key
+                  className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-500 transition-all whitespace-nowrap flex-shrink-0 ${tab === key
                       ? 'bg-[rgba(0,245,212,0.1)] text-[#00f5d4] border border-[rgba(0,245,212,0.2)]'
                       : 'text-[#9395b8] hover:text-white'
-                  }`}>
+                    }`}>
                   {icon} {label}
                 </button>
               ))}
@@ -291,7 +547,7 @@ export default function LecturePage() {
                     <AlertTriangle size={32} className="text-[#ffb703] mx-auto mb-3" />
                     <h3 className="font-display text-base font-600 text-white mb-2">Summary not generated</h3>
                     <p className="text-sm text-[#9395b8] mb-6">
-                      The AI did not generate a summary for this lecture.<br/>
+                      The AI did not generate a summary for this lecture.<br />
                       This usually means the GROQ_API_KEY is missing or the transcript is empty.
                     </p>
                     <div className="flex gap-3 justify-center">
@@ -516,11 +772,10 @@ export default function LecturePage() {
                         <div className="space-y-2">
                           {q.options.map((opt: string, oi: number) => (
                             <button key={oi} onClick={() => setQuizAnswers({ ...quizAnswers, [qi]: oi })}
-                              className={`w-full text-left px-4 py-3 rounded-xl text-sm transition-all border ${
-                                quizAnswers[qi] === oi
+                              className={`w-full text-left px-4 py-3 rounded-xl text-sm transition-all border ${quizAnswers[qi] === oi
                                   ? 'bg-[rgba(0,245,212,0.1)] text-[#00f5d4] border-[rgba(0,245,212,0.3)]'
                                   : 'border-[rgba(147,149,184,0.15)] text-[#9395b8] hover:text-white hover:border-[rgba(147,149,184,0.3)]'
-                              }`}>
+                                }`}>
                               <span className="font-600 mr-2">{String.fromCharCode(65 + oi)}.</span> {opt}
                             </button>
                           ))}
@@ -534,6 +789,22 @@ export default function LecturePage() {
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* ── Podcast tab ── */}
+            {tab === 'podcast' && (
+              <div className="page-enter">
+                <PodcastTab
+                  lectureId={id}
+                  language={lecture.language || 'english'}
+                  podcast={podcast}
+                  setPodcast={setPodcast}
+                  generating={generatingPodcast}
+                  setGenerating={setGeneratingPodcast}
+                  polling={podcastPolling}
+                  setPolling={setPodcastPolling}
+                />
               </div>
             )}
           </>

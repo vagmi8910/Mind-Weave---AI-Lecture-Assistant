@@ -311,3 +311,33 @@ Return ONLY a JSON array:
     if isinstance(parsed, list):
         return parsed
     return []
+
+async def generate_podcast_script(text: str, language: str = "english") -> str:
+    """Generate a 2-person podcast dialogue from lecture content"""
+    lang = LANGUAGE_PROMPTS.get(language, LANGUAGE_PROMPTS["english"])
+
+    system = f"""You are a podcast script writer for educational content.
+Write natural, engaging conversations between two hosts — Host1 (teacher) and Host2 (curious student).
+{lang}
+Write the ENTIRE script in the requested language."""
+
+    prompt = f"""Create a short engaging podcast script (8-12 exchanges) based on this lecture content.
+Format EXACTLY like this — no extra text, just the script:
+
+Host1: [opening line about the topic]
+Host2: [curious question or reaction]
+Host1: [explanation]
+Host2: [follow-up or insight]
+
+Rules:
+- Keep each line conversational and natural
+- Host1 explains, Host2 asks questions and reacts
+- Cover the main concepts from the lecture
+- End with a summary and closing
+- Write everything in the language specified
+- Each line should be 1-3 sentences max
+
+Lecture content:
+{text[:5000]}"""
+
+    return await call_groq(prompt, system, model=GROQ_MODEL_LARGE, max_tokens=2000)
